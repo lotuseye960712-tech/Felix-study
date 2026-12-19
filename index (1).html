@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>簡約學測自習室</title>
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="學測自習室" />
+  <link rel="manifest" href="data:application/manifest+json,{&quot;name&quot;:&quot;簡約學測自習室&quot;,&quot;short_name&quot;:&quot;學測自習室&quot;,&quot;start_url&quot;:&quot;.&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;background_color&quot;:&quot;#ffffff&quot;,&quot;theme_color&quot;:&quot;#2563eb&quot;}" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans TC", sans-serif;
+      background-color: #ffffff;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    const DEFAULT_SUBJECTS = ['國文', '英文', '自然', '數學'];
+
+    const DEFAULT_TASKS = [
+      { id: '1', title: '英文核心單字複習', subject: '英文', type: '必做', start: '08:00', end: '09:00', duration: 60, completed: false, skipped: false, actualMinutes: 0 },
+      { id: '2', title: '學測自然歷屆錯題訂正', subject: '自然', type: '必做', start: '09:15', end: '10:45', duration: 90, completed: false, skipped: false, actualMinutes: 0 },
+      { id: '3', title: '國寫情意題架構練習', subject: '國文', type: '必做', start: '13:30', end: '14:30', duration: 60, completed: false, skipped: false, actualMinutes: 0 },
+      { id: '4', title: '英文中譯英 2 題練習', subject: '英文', type: '選做', start: '15:00', end: '15:30', duration: 30, completed: false, skipped: false, actualMinutes: 0 },
+    ];
+
+    const DEFAULT_LOGS = [
+      { id: 'l1', date: '2026-12-18', subject: '英文', content: '模考錯題訂正 & 翻譯句型複習', minutes: 90, accuracy: 82 },
+      { id: 'l2', date: '2026-12-17', subject: '自然', content: '化學限量試劑與質量守恆複習', minutes: 75, accuracy: 78 },
+      { id: 'l3', date: '2026-12-16', subject: '國文', content: '古文十五篇重點整理', minutes: 60, accuracy: 85 },
+    ];
+
+    const BADGES = [
+      { id: 'focus1', name: '專注初體驗', cost: 15, desc: '累計完成 3 項任務', msg: '保持這個節奏，你做得很好。' },
+      { id: 'steady', name: '穩定推進', cost: 30, desc: '穩定的步調是最強的武器', msg: '每天一點點累積，進步看得見。' },
+      { id: 'night', name: '靜心自習', cost: 50, desc: '安靜沉穩的複習時光', msg: '不被干擾的專注力非常難得。' },
+      { id: 'master', name: '錯題清零', cost: 80, desc: '把漏洞一個一個補齊', msg: '你已經克服了很多難關。' },
+      { id: 'goal', name: '學測必勝', cost: 120, desc: '朝著目標穩步前行', msg: '相信自己的準備，臺大獸醫在等你。' },
+    ];
+
+    const ENCOURAGEMENTS = [
+      '今天的進度穩穩往前推進中。',
+      '專注於當下這一題，慢慢來沒關係。',
+      '休息是為了更清晰的思考，記得適時喝水。',
+      '每一次訂正都在幫你避開考場上的失誤。',
+      '你已經比昨天更接近目標了。',
+    ];
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('home');
+      const [nickname] = useState('鄭荷');
+      const [mode, setMode] = useState('正常');
+      const [stars, setStars] = useState(() => Number(localStorage.getItem('study_stars') || 20));
+      const [unlockedBadges, setUnlockedBadges] = useState(() => JSON.parse(localStorage.getItem('study_badges') || '[]'));
+      const [subjects, setSubjects] = useState(() => JSON.parse(localStorage.getItem('study_subjects') || JSON.stringify(DEFAULT_SUBJECTS)));
+      const [tasksByDate, setTasksByDate] = useState(() => JSON.parse(localStorage.getItem('study_tasks') || '{}'));
+      const [logs, setLogs] = useState(() => JSON.parse(localStorage.getItem('study_logs') || JSON.stringify(DEFAULT_LOGS)));
+      const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
+      const [examDate] = useState('2027-01-22');
+      const [timerTaskId, setTimerTaskId] = useState(null);
+      const [timerSeconds, setTimerSeconds] = useState(0);
+      const [isRunning, setIsRunning] = useState(false);
+      const [breakSeconds, setBreakSeconds] = useState(15 * 60);
+      const [breakRunning, setBreakRunning] = useState(false);
+
+      const [newTask, setNewTask] = useState({ title: '', subject: '英文', type: '必做', start: '19:00', end: '20:00', duration: 60 });
+      const [newLog, setNewLog] = useState({ date: new Date().toISOString().split('T')[0], subject: '英文', content: '', minutes: 60, accuracy: 80 });
+      const [newSubject, setNewSubject] = useState('');
+      const [message, setMessage] = useState(ENCOURAGEMENTS[0]);
+
+      useEffect(() => { localStorage.setItem('study_stars', String(stars)); }, [stars]);
+      useEffect(() => { localStorage.setItem('study_badges', JSON.stringify(unlockedBadges)); }, [unlockedBadges]);
+      useEffect(() => { localStorage.setItem('study_subjects', JSON.stringify(subjects)); }, [subjects]);
+      useEffect(() => { localStorage.setItem('study_tasks', JSON.stringify(tasksByDate)); }, [tasksByDate]);
+      useEffect(() => { localStorage.setItem('study_logs', JSON.stringify(logs)); }, [logs]);
+
+      const todayKey = new Date().toISOString().split('T')[0];
+      const currentTasks = tasksByDate[selectedDate] || (selectedDate === todayKey ? DEFAULT_TASKS : []);
+      const todayTasks = tasksByDate[todayKey] || DEFAULT_TASKS;
+
+      const updateTasks = (date, newTasks) => {
+        setTasksByDate(prev => ({ ...prev, [date]: newTasks }));
+      };
+
+      useEffect(() => {
+        if (!isRunning) return;
+        const interval = setInterval(() => setTimerSeconds(s => s + 1), 1000);
+        return () => clearInterval(interval);
+      }, [isRunning]);
+
+      useEffect(() => {
+        if (!breakRunning) return;
+        const interval = setInterval(() => setBreakSeconds(s => (s > 0 ? s - 1 : 0)), 1000);
+        return () => clearInterval(interval);
+      }, [breakRunning]);
+
+      const formatTime = (sec) => {
+        const m = Math.floor(sec / 60).toString().padStart(2, '0');
+        const s = (sec % 60).toString().padStart(2, '0');
+        return `${m}:${s}`;
+      };
+
+      const daysLeft = useMemo(() => {
+        const diff = new Date(examDate) - new Date(new Date().toDateString());
+        return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+      }, [examDate]);
+
+      const weekday = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][new Date().getDay()];
+
+      const completeTask = (date, taskId) => {
+        const list = tasksByDate[date] || (date === todayKey ? DEFAULT_TASKS : []);
+        const updated = list.map(t => {
+          if (t.id === taskId && !t.completed) {
+            setStars(s => s + 5);
+            const randomMsg = ENCOURAGEMENTS[Math.floor(Math.random() * ENCOURAGEMENTS.length)];
+            setMessage(`已完成任務，獲得 5 顆星星。${randomMsg}`);
+            const addedMin = timerTaskId === taskId ? Math.max(1, Math.round(timerSeconds / 60)) : t.duration;
+            if (timerTaskId === taskId) {
+              setIsRunning(false);
+              setTimerTaskId(null);
+              setTimerSeconds(0);
+            }
+            return { ...t, completed: true, skipped: false, actualMinutes: t.actualMinutes + addedMin };
+          }
+          return t;
+        });
+        updateTasks(date, updated);
+      };
+
+      const skipTask = (date, taskId) => {
+        const list = tasksByDate[date] || (date === todayKey ? DEFAULT_TASKS : []);
+        updateTasks(date, list.map(t => t.id === taskId ? { ...t, skipped: !t.skipped, completed: false } : t));
+      };
+
+      const deleteTask = (date, taskId) => {
+        const list = tasksByDate[date] || (date === todayKey ? DEFAULT_TASKS : []);
+        updateTasks(date, list.filter(t => t.id !== taskId));
+      };
+
+      const moveTask = (date, idx, dir) => {
+        const list = [...(tasksByDate[date] || (date === todayKey ? DEFAULT_TASKS : []))];
+        const target = idx + dir;
+        if (target < 0 || target >= list.length) return;
+        [list[idx], list[target]] = [list[target], list[idx]];
+        updateTasks(date, list);
+      };
+
+      const addTask = (e) => {
+        e.preventDefault();
+        if (!newTask.title.trim()) return;
+        const list = tasksByDate[selectedDate] || (selectedDate === todayKey ? DEFAULT_TASKS : []);
+        updateTasks(selectedDate, [...list, { ...newTask, id: Date.now().toString(), completed: false, skipped: false, actualMinutes: 0 }]);
+        setNewTask({ ...newTask, title: '' });
+      };
+
+      const copyYesterday = () => {
+        const d = new Date(selectedDate);
+        d.setDate(d.getDate() - 1);
+        const yKey = d.toISOString().split('T')[0];
+        const yTasks = tasksByDate[yKey] || DEFAULT_TASKS;
+        updateTasks(selectedDate, yTasks.map(t => ({ ...t, id: Date.now().toString() + Math.random(), completed: false, skipped: false, actualMinutes: 0 })));
+      };
+
+      const restoreDefault = () => {
+        updateTasks(selectedDate, DEFAULT_TASKS.map(t => ({ ...t, id: Date.now().toString() + Math.random() })));
+      };
+
+      const requiredTasks = todayTasks.filter(t => t.type === '必做');
+      const completedRequired = requiredTasks.filter(t => t.completed).length;
+      const progress = requiredTasks.length ? Math.round((completedRequired / requiredTasks.length) * 100) : 100;
+      const plannedMinutes = todayTasks.reduce((a, b) => a + (b.skipped ? 0 : Number(b.duration)), 0);
+      const actualMinutes = todayTasks.reduce((a, b) => a + Number(b.actualMinutes || 0), 0);
+
+      const totalLogMinutes = logs.reduce((a, b) => a + Number(b.minutes || 0), 0);
+      const subjectTotals = subjects.map(sub => ({
+        name: sub,
+        minutes: logs.filter(l => l.subject === sub).reduce((a, b) => a + Number(b.minutes || 0), 0)
+      })).filter(x => x.minutes > 0);
+
+      const unlockBadge = (badge) => {
+        if (unlockedBadges.includes(badge.id)) {
+          setMessage(`${badge.name}：${badge.msg}`);
+          return;
+        }
+        if (stars >= badge.cost) {
+          setStars(s => s - badge.cost);
+          setUnlockedBadges(prev => [...prev, badge.id]);
+          setMessage(`已解鎖成就「${badge.name}」！${badge.msg}`);
+        } else {
+          setMessage(`還差 ${badge.cost - stars} 顆星星即可解鎖「${badge.name}」。`);
+        }
+      };
+
+      return (
+        <div className="min-h-screen bg-white pb-20 max-w-4xl mx-auto px-4 pt-6">
+          {/* Header */}
+          <header className="flex flex-wrap items-center justify-between gap-4 pb-5 mb-6 border-b border-slate-200">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-xl font-bold tracking-tight text-slate-900">學測自習室</h1>
+                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                  {mode}模式
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 mt-1">{todayKey} {weekday} · {nickname}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg text-emerald-700 font-semibold text-sm">
+                累計 {stars} 顆星
+              </div>
+              <div className="bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg text-blue-700 font-semibold text-sm">
+                距離 116 學測 <span className="font-bold text-base">{daysLeft}</span> 天
+              </div>
+            </div>
+          </header>
+
+          {/* Navigation */}
+          <nav className="flex gap-2 overflow-x-auto no-scrollbar mb-6">
+            {[
+              { id: 'home', label: '01｜今日首頁' },
+              { id: 'calendar', label: '02｜學習日曆' },
+              { id: 'center', label: '03｜學習中心' },
+              { id: 'milestones', label: '04｜獎勵里程碑' },
+              { id: 'stats', label: '05｜數據統計' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition ${
+                  activeTab === tab.id
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* 01 HOME */}
+          {activeTab === 'home' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-white p-4 rounded-xl border border-slate-200">
+                  <div className="text-xs text-slate-400 font-medium mb-2.5">學習模式</div>
+                  <div className="flex gap-2">
+                    {['正常', '輕鬆', '休息'].map(m => (
+                      <button
+                        key={m}
+                        onClick={() => setMode(m)}
+                        className={`flex-1 py-2 rounded-lg text-sm font-medium transition ${
+                          mode === m
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+                  <div>
+                    <div className="text-xs text-slate-400 font-medium">獨立休閒計時</div>
+                    <div className="text-2xl font-mono font-bold text-emerald-600 mt-0.5">{formatTime(breakSeconds)}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => setBreakRunning(!breakRunning)} className="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700">
+                      {breakRunning ? '暫停' : '開始'}
+                    </button>
+                    <button onClick={() => { setBreakRunning(false); setBreakSeconds(15 * 60); }} className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-sm hover:bg-slate-200">
+                      重設
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <div className="flex justify-between items-end mb-2.5">
+                  <div>
+                    <h2 className="font-bold text-slate-900">今日必做任務進度</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">預計 {plannedMinutes} 分鐘 · 實際 {actualMinutes} 分鐘</p>
+                  </div>
+                  <span className="text-2xl font-bold text-blue-600">{progress}%</span>
+                </div>
+                <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-500" style={{ width: `${progress}%` }} />
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {todayTasks.map(task => {
+                  const isTiming = timerTaskId === task.id;
+                  return (
+                    <div key={task.id} className={`p-4 rounded-xl border transition ${
+                      task.completed
+                        ? 'bg-emerald-50/40 border-emerald-200'
+                        : task.skipped
+                        ? 'bg-slate-50 border-slate-200 opacity-60'
+                        : 'bg-white border-slate-200'
+                    }`}>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">{task.subject}</span>
+                            <span className={`text-xs px-2 py-0.5 rounded font-medium ${
+                              task.type === '必做' ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-700'
+                            }`}>{task.type}</span>
+                            <span className="text-xs text-slate-400 font-mono">{task.start} - {task.end}</span>
+                          </div>
+                          <h3 className={`font-semibold text-sm ${task.completed ? 'line-through text-slate-400' : 'text-slate-900'}`}>{task.title}</h3>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {isTiming && (
+                            <span className="font-mono text-sm font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">{formatTime(timerSeconds)}</span>
+                          )}
+                          {!task.completed && !task.skipped && (
+                            <button
+                              onClick={() => {
+                                if (isTiming) { setIsRunning(!isRunning); }
+                                else { setTimerTaskId(task.id); setTimerSeconds(0); setIsRunning(true); }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium"
+                            >
+                              {isTiming ? (isRunning ? '暫停' : '繼續') : '計時'}
+                            </button>
+                          )}
+                          {task.type === '選做' && !task.completed && (
+                            <button onClick={() => skipTask(todayKey, task.id)} className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-medium hover:bg-slate-50">
+                              {task.skipped ? '取消跳過' : '跳過'}
+                            </button>
+                          )}
+                          <button
+                            disabled={task.completed}
+                            onClick={() => completeTask(todayKey, task.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+                              task.completed ? 'bg-emerald-600 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
+                            }`}
+                          >
+                            {task.completed ? '已完成 +5星' : '完成打卡'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 02 CALENDAR */}
+          {activeTab === 'calendar' && (
+            <div className="space-y-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm text-slate-700" />
+                  <span className={`text-xs px-2.5 py-1 rounded-lg font-medium ${
+                    selectedDate === examDate ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    {selectedDate === examDate ? '116 學測考試日' : '一般讀書日'}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={copyYesterday} className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 text-xs font-medium hover:bg-slate-50">複製前一日計畫</button>
+                  <button onClick={restoreDefault} className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium hover:bg-emerald-100">恢復當日預設</button>
+                </div>
+              </div>
+
+              <form onSubmit={addTask} className="bg-white p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-6 gap-2">
+                <input required placeholder="輸入任務名稱..." value={newTask.title} onChange={e => setNewTask({...newTask, title: e.target.value})} className="col-span-2 border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                <select value={newTask.subject} onChange={e => setNewTask({...newTask, subject: e.target.value})} className="border border-slate-200 rounded-lg px-2 py-2 text-sm">
+                  {subjects.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <select value={newTask.type} onChange={e => setNewTask({...newTask, type: e.target.value})} className="border border-slate-200 rounded-lg px-2 py-2 text-sm">
+                  <option value="必做">必做</option>
+                  <option value="選做">選做</option>
+                </select>
+                <input type="time" value={newTask.start} onChange={e => setNewTask({...newTask, start: e.target.value})} className="border border-slate-200 rounded-lg px-2 py-2 text-sm" />
+                <button type="submit" className="bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700">新增任務</button>
+              </form>
+
+              <div className="space-y-2">
+                {currentTasks.map((t, idx) => (
+                  <div key={t.id} className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-mono text-slate-400 mr-2">{t.start} - {t.end}</span>
+                      <span className="text-xs px-2 py-0.5 bg-blue-50 text-blue-700 rounded mr-2 font-medium">{t.subject}</span>
+                      <span className="font-medium text-sm text-slate-800">{t.title}</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => moveTask(selectedDate, idx, -1)} className="px-2 py-1 text-xs bg-slate-100 rounded hover:bg-slate-200 text-slate-700">↑</button>
+                      <button onClick={() => moveTask(selectedDate, idx, 1)} className="px-2 py-1 text-xs bg-slate-100 rounded hover:bg-slate-200 text-slate-700">↓</button>
+                      <button onClick={() => deleteTask(selectedDate, t.id)} className="px-2.5 py-1 text-xs bg-slate-100 text-slate-600 rounded hover:bg-slate-200 ml-1">刪除</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 03 CENTER */}
+          {activeTab === 'center' && (
+            <div className="space-y-5">
+              <div className="bg-white p-4 rounded-xl border border-slate-200 flex gap-2">
+                <input placeholder="新增自訂科目（例如：國寫、英文翻譯）" value={newSubject} onChange={e => setNewSubject(e.target.value)} className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                <button
+                  onClick={() => {
+                    if (newSubject.trim() && !subjects.includes(newSubject.trim())) {
+                      setSubjects([...subjects, newSubject.trim()]);
+                      setNewSubject('');
+                    }
+                  }}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700"
+                >
+                  新增科目
+                </button>
+              </div>
+
+              <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                <h3 className="font-bold text-sm text-slate-900">新增學習與錯題紀錄</h3>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  <input type="date" value={newLog.date} onChange={e => setNewLog({...newLog, date: e.target.value})} className="border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                  <select value={newLog.subject} onChange={e => setNewLog({...newLog, subject: e.target.value})} className="border border-slate-200 rounded-lg px-3 py-2 text-sm">
+                    {subjects.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                  <input type="number" placeholder="分鐘" value={newLog.minutes} onChange={e => setNewLog({...newLog, minutes: Number(e.target.value)})} className="border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                  <input type="number" placeholder="正確率%" value={newLog.accuracy} onChange={e => setNewLog({...newLog, accuracy: Number(e.target.value)})} className="border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div className="flex gap-2">
+                  <input placeholder="紀錄今日學習內容、知識點與錯題..." value={newLog.content} onChange={e => setNewLog({...newLog, content: e.target.value})} className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm" />
+                  <button
+                    onClick={() => {
+                      if (!newLog.content.trim()) return;
+                      setLogs([{ ...newLog, id: Date.now().toString() }, ...logs]);
+                      setNewLog({ ...newLog, content: '' });
+                    }}
+                    className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700"
+                  >
+                    儲存紀錄
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {logs.map(log => (
+                  <div key={log.id} className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-mono text-slate-400">{log.date}</span>
+                        <span className="text-xs px-2 py-0.5 bg-blue-50 text-blue-700 rounded font-medium">{log.subject}</span>
+                      </div>
+                      <p className="text-sm text-slate-800">{log.content}</p>
+                    </div>
+                    <div className="text-right text-xs text-slate-500">
+                      <div>時長：{log.minutes} 分鐘</div>
+                      <div className="font-semibold text-emerald-600 mt-0.5">正確率：{log.accuracy}%</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 04 MILESTONES */}
+          {activeTab === 'milestones' && (
+            <div className="space-y-5">
+              <div className="bg-blue-50/70 border border-blue-200 p-5 rounded-xl text-center">
+                <div className="text-sm font-medium text-blue-800">{message}</div>
+                <p className="text-xs text-slate-500 mt-2">每完成一項任務可獲得 5 顆星星，無懲罰機制，照著自己的步調前進。</p>
+              </div>
+
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <h3 className="font-bold text-slate-900 mb-4">里程碑解鎖（目前擁有 {stars} 顆星）</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  {BADGES.map(b => {
+                    const unlocked = unlockedBadges.includes(b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        onClick={() => unlockBadge(b)}
+                        className={`p-4 rounded-xl border text-left transition ${
+                          unlocked
+                            ? 'bg-emerald-50/60 border-emerald-300'
+                            : 'bg-white border-slate-200 hover:border-blue-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-bold text-sm text-slate-900">{b.name}</span>
+                          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                            unlocked ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-50 text-blue-700'
+                          }`}>
+                            {unlocked ? '已解鎖' : `${b.cost} 顆星`}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500">{b.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 05 STATS */}
+          {activeTab === 'stats' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                <div className="bg-white p-4 rounded-xl border border-slate-200">
+                  <div className="text-xs text-slate-400">累計學習時長</div>
+                  <div className="text-2xl font-bold text-slate-900 mt-1">{totalLogMinutes} <span className="text-sm font-normal text-slate-500">分鐘</span></div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200">
+                  <div className="text-xs text-slate-400">累計獲得星星</div>
+                  <div className="text-2xl font-bold text-emerald-600 mt-1">{stars} <span className="text-sm font-normal text-slate-500">顆</span></div>
+                </div>
+                <div className="bg-white p-4 rounded-xl border border-slate-200 col-span-2 md:col-span-1">
+                  <div className="text-xs text-slate-400">距離 116 學測</div>
+                  <div className="text-2xl font-bold text-blue-600 mt-1">{daysLeft} <span className="text-sm font-normal text-slate-500">天</span></div>
+                </div>
+              </div>
+
+              <div className="bg-white p-5 rounded-xl border border-slate-200">
+                <h3 className="font-bold text-slate-900 mb-4">各科目學習時間分布</h3>
+                <div className="space-y-3.5">
+                  {subjectTotals.map(s => {
+                    const pct = totalLogMinutes ? Math.round((s.minutes / totalLogMinutes) * 100) : 0;
+                    return (
+                      <div key={s.name}>
+                        <div className="flex justify-between text-sm mb-1">
+                          <span className="font-medium text-slate-700">{s.name}</span>
+                          <span className="text-slate-500">{s.minutes} 分鐘 ({pct}%)</span>
+                        </div>
+                        <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="h-full bg-gradient-to-r from-blue-600 to-emerald-500 rounded-full" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
